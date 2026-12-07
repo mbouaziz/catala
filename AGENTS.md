@@ -11,14 +11,6 @@ cross-repository updates for `catala-book`, `catala-examples`,
 This file documents additional codebase-specific conventions for working on
 `catala`.
 
-**Sources:** `Makefile`, `.woodpecker/main.yaml`, `compiler/index.mld`, and a
-full crawl of maintainer code reviews on `CatalaLang/catala` (all 2,094 inline
-review comments across PRs #70–#1185, 1,000 recent PR/issue comments, and 35
-review summaries from `@AltGr`, `@denismerigoux`, `@vincent-botbol`,
-`@rprimet`, `@adelaett`, `@EmileRolley`, and `@rmonat`) plus 115 inline review
-comments on `CatalaLang/catala-language-server`. (`zulip.catala-lang.org`
-requires authentication and is not publicly crawlable.)
-
 ## 1. Repository & Architecture Map
 
 The compiler follows a Nanopass pipeline orchestrated by `compiler/driver.ml`:
@@ -54,9 +46,8 @@ syntax_highlighting/  Editor grammar plugins
 ## 2. Build, Format & Test Commands
 
 CI runs via `.woodpecker/main.yaml` (with `DUNE_PROFILE=check`). Keep `Makefile`
-and `.woodpecker/main.yaml` in sync; do not add parallel CI pipelines alongside
-Woodpecker (PR #1173), and keep CI images under `gitlab.inria.fr/catala`
-(PR #1117).
+and `.woodpecker/main.yaml` in sync, do not add parallel CI pipelines alongside
+Woodpecker, and keep CI images under `gitlab.inria.fr/catala`.
 
 ```bash
 # Build compiler, clerk, and plugins (make build also runs parser-messages + format)
@@ -67,7 +58,7 @@ dune build build_system/clerk.exe compiler/catala.exe
 dune build @fmt
 make check-promoted   # runs `dune build @update-parser-messages @fmt`
 
-# Auto-format OCaml files (uses .ocamlformat, pinned to ocamlformat 0.29.0)
+# Auto-format OCaml files (uses .ocamlformat)
 dune build @fmt --auto-promote
 
 # Unit tests (Alcotest in compiler/tests.ml)
@@ -92,116 +83,106 @@ _build/default/build_system/clerk.exe test tests-extra/proof/
 
 - **Formatting.** Never mix unrelated reformatting into functional diffs, and
   do not change global `.ocamlformat` settings just to avoid wrapping a single
-  comment (PR #1021).
+  comment.
 - **Naming conventions.**
   - Printers taking `Format.formatter -> ... -> unit` are named `format` (or
     `format_*`), not `pp_*`; reserve `*_to_string` for functions returning
-    `string` (PR #636, #955).
+    `string`.
   - Avoid redundant module-name prefixes (`Path.to_list`, not
-    `Path.path_to_list`, PR #1073).
+    `Path.path_to_list`).
 - **`Format` & terminal width.**
   - Use `Format` boxes (`@[<v>`, `@[<hov 2>`, `@,`) rather than raw `"@\n"`
-    newlines (PR #955).
+    newlines.
   - Use `Catala_utils.String.width` (not `String.length`) for UTF-8 terminal
-    column widths (PR #984); note `Print.punctuation` assumes 1-width tokens
-    (PR #1075).
+    column widths; note `Print.punctuation` assumes 1-width tokens.
 - **Use `Catala_utils` primitives consistently.**
   - Use `Catala_utils.File` (`File.(dir / f)`, `File.is_dir`,
     `File.with_out_channel`, `File.check_file`, `File.t` rather than internal
     `Global.file`) and `Catala_utils.Path` instead of ad-hoc `Sys`/`Filename`
-    calls (PR #819, #955, #1073, #1140).
-  - Use `Mark.get` / `Mark.remove` on `Mark.ed` values instead of `fst`/`snd`
-    (PR #659).
+    calls.
+  - Use `Mark.get` / `Mark.remove` on `Mark.ed` values instead of `fst`/`snd`.
   - Remember `Catala_utils.Map` defines a fresh `Not_found` per functor
     instance — catching `Stdlib.Not_found` will miss it.
   - Reuse `Expr.compare`, `Expr.Set.t`, `Print.UserFacing.*`,
     `Runtime.Value.equal`, and `Expr.embed_value` instead of re-implementing
-    structural walks or string-based value comparisons (PR #615, #984, #1069,
-    #1101).
+    structural walks or string-based value comparisons.
   - Prefer compiled `Re` regexps over repeated string slicing/reallocation in
-    hot scanning code (PR #1166), without redundant `Re.seq [x]` wrappers
-    (PR #1070).
+    hot scanning code, without redundant `Re.seq [x]` wrappers.
 - **No new global mutable `ref`s.**
   - Global CLI options belong in `Catala_utils.Global.options`; scoped state
     (e.g. Ninja variables or pass state) must be passed explicitly rather than
-    stored in module-level `ref`s (PR #1073, `catala_utils.mld`).
+    stored in module-level `ref`s (see `compiler/catala_utils/catala_utils.mld`).
 - **Comments, `.mli`s & headers.**
   - Put accurate contributor name(s) and year in new `.ml`/`.mli` headers —
-    never copy-paste unrelated author names (PR #610, #848, #1024, #1073).
+    never copy-paste unrelated author names.
   - Keep `.mli` docstrings concise (API contract only; implementation details
-    stay in `.ml`, PR #610). Avoid duplicating type definitions when a type
-    alias suffices (PR #1101).
+    stay in `.ml`). Avoid duplicating type definitions when a type alias
+    suffices.
   - Do not write diff-contextual comments ("removed X because Y" belongs in the
-    commit message, PR #1123), and delete stale comments when modifying code
-    (PR #1016).
-  - *Do* document non-obvious invariants, `option` fields with narrow semantics,
-    and public functions whose name alone is ambiguous (PR #1069, #1073, #1075,
-    #1145).
+    commit message), and delete stale comments when modifying code.
+  - Document non-obvious invariants, `option` fields with narrow semantics, and
+    public functions whose name alone is ambiguous.
 - **Dependencies.**
-  - Be conservative with new runtime/compiler dependencies (PR #934, #1092).
-    Prefer reusing `json-data-encoding` for structured JSON schemas rather than
-    adding ad-hoc `yojson` serialization (PR #1088, #1092), and keep runtimes
-    library-only without embedded parsers (PR #579).
-  - Mark dev-only opam dependencies with `with-dev-setup` (PR #1168).
+  - Be conservative with new runtime/compiler dependencies. Prefer reusing
+    `json-data-encoding` for structured JSON schemas rather than adding ad-hoc
+    `yojson` serialization, and keep runtimes library-only without embedded
+    parsers.
+  - Mark dev-only opam dependencies with `with-dev-setup`.
 
 ## 4. Diagnostics, Errors & Exception Discipline
 
 - **Pedagogical, actionable user errors.** Catala's primary users include
-  lawyers and policy engineers, not compiler experts (PR #611, #877, #1022,
-  #1099).
+  lawyers and policy engineers, not compiler experts.
   - Explain *what* went wrong and *how to fix it* (concrete suggestions,
     available scope/identifier lists, or links to `catala-book` when deeper
-    explanation helps, PR #877, #928, #1022, #1099).
-  - Never regress helpful wording during error refactors (PR #597, #611,
-    #1013); use `Print.typ` (not `Print.typ_debug`) for user-facing type errors
-    unless debug info is specifically needed (PR #631).
+    explanation helps).
+  - Preserve helpful wording during error refactors; use `Print.typ` (not
+    `Print.typ_debug`) for user-facing type errors unless debug info is
+    specifically needed.
 - **Unified reporting via `Catala_utils.Message`.**
   - Route all errors and warnings through `Message.error` / `Message.warning`
-    so the LSP's message hook captures them uniformly (PR #743). Never use
+    so the LSP's message hook captures them uniformly. Never use
     `Printf.eprintf` or rogue `failwith` for user errors.
   - Use `Message.error ~internal:true` for compiler bugs / impossible states
-    rather than `Failure` (PR #630).
+    rather than `Failure`.
 - **Exception handling.**
-  - Match specific expected exceptions instead of catch-all `with _ ->`
-    (PR #605).
+  - Match specific expected exceptions instead of catch-all `with _ ->`.
   - Preserve exception backtraces: do not run allocating helpers like
-    `Format.asprintf` between catching and re-raising an exception (PR #1069).
+    `Format.asprintf` between catching and re-raising an exception.
 
 ## 5. Parser, Lexer, AST & Compiler Passes
 
 - **Language & syntax restraint.**
   - Prefer a small number of orthogonal, general-purpose constructs over
-    redundant syntactic sugar or ad-hoc keywords (PR #903).
+    redundant syntactic sugar or ad-hoc keywords.
   - Preserve the parser invariant that two user identifiers never directly
     follow each other; reuse existing syntax (e.g. record syntax) where
-    appropriate (PR #770, #1157, #1158).
+    appropriate.
   - Keep all supported human-language lexers/printers (English, French, Polish)
-    in sync (PR #1013).
+    in sync.
   - Beware Sedlex edge cases: handle CRLF (`Compl "\r\n"`) and avoid raw
-    non-ASCII literals in Sedlex regexps that break older Sedlex versions
-    (PR #770, #855).
+    non-ASCII literals in Sedlex regexps that break older Sedlex versions.
 - **Attributes.**
   - Declare attributes through `Shared_ast.Definitions` (`Pos.attr += ...` /
-    `Plugin.register_attribute`), not ad-hoc lexer hacks; remember attribute
-    payloads can be parsed as Surface AST rather than raw strings (PR #1101).
+    `Plugin.register_attribute`), not ad-hoc lexer hacks; attribute payloads can
+    be parsed as Surface AST rather than raw strings.
 - **IR boundaries, performance & Bindlib.**
   - Avoid unnecessary `Expr.rebox` calls; keep unboxed terms when a downstream
-    pass already reboxes (PR #1185).
+    pass already reboxes.
   - Avoid exponential expression duplication during desugaring (e.g. lift shared
-    `or`-pattern branches into `let-in` bindings rather than duplicating them,
-    PR #1167, #1176).
+    `or`-pattern branches into `let-in` bindings rather than duplicating them).
   - Reuse computed pass analyses (such as scope dependency graphs) across
-    lints/checks rather than recomputing them (PR #1171).
+    lints/checks rather than recomputing them.
   - Preserve qualified-identifier source positions cleanly for the LSP without
-    breaking resolution of already-resolved identifiers (PR #1014).
+    breaking resolution of already-resolved identifiers.
 - **CLI & Cmdliner hygiene.**
   - Use `Cmdliner.Arg.enum` backed by OCaml sum types for discrete CLI choices
-    (gives `--help` documentation and shell completion for free, PR #1175).
-  - Avoid redundant or semantically ambiguous boolean CLI flags (PR #1101).
+    (provides `--help` documentation and shell completion automatically).
+  - Avoid redundant or semantically ambiguous boolean CLI flags.
   - Do not silently drop user-explicit flags (e.g. `-O` when `--trace` is also
-    explicitly passed, PR #1138).
+    explicitly passed).
   - Never drop generated/tracked manpage rules or `manpages.sexp` / `dune`
-    stanzas (PR #1129).
+    stanzas.
 
 ## 6. Backends & Runtimes (OCaml, C, Python, Java)
 
@@ -210,49 +191,47 @@ _build/default/build_system/clerk.exe test tests-extra/proof/
     `scalc/to_python.ml`, `scalc/to_java.ml`) when changing AST semantics or
     runtime behavior.
   - Keep generated imports/includes deterministically ordered (e.g.
-    alphabetical) so unrelated dependency refactors do not churn generated code
-    (PR #948).
-  - Normalize runtime error enums and error messages across backends (PR #809).
+    alphabetical) so unrelated dependency refactors do not churn generated code.
+  - Normalize runtime error enums and error messages across backends.
   - Reserve target-language and runtime keywords in backend identifier
-    avoidance (PR #1194).
+    avoidance.
   - Give generated intermediate variables descriptive names rather than opaque
-    numeric suffixes (PR #671).
+    numeric suffixes.
 - **Target-specific pitfalls.**
   - **C:** Never use OCaml's `%S` format specifier to emit C string literals;
-    use `Catala_utils.String.quote` (PR #1073).
+    use `Catala_utils.String.quote`.
   - **Java:** Never emit `assert false` for unreachable/exhaustive-match
     fallbacks (throws `AssertionError` only when `-ea` is set; throw a proper
-    runtime exception instead, PR #835).
+    runtime exception instead).
   - **Python:** Runtime `Value` subclasses are immutable and override
-    `__new__` rather than mutating attributes in `__init__` (PR #974).
+    `__new__` rather than mutating attributes in `__init__`.
 
-## 7. `clerk` Build System, Windows & CI
+## 7. `clerk` Build System & Windows Support
 
 - **Cross-platform paths & Ninja quoting (Linux, macOS, Windows).**
   - Represent Ninja expressions with `Ninja_utils.Expr` (`Word`, `Splice`,
     `Raw`) and `Clerk_utils.Var` (`Scalar` vs `Vector`). Keep each shell
     argument as its own `Word` so paths containing spaces (e.g.
-    `C:\Program Files\...`) are quoted cleanly at emission (PR #1073, #1118).
+    `C:\Program Files\...`) are quoted cleanly at emission.
   - On Windows, never rely on `\` escaping immediately before a closing `"` in
-    command-line strings (`C:\path\"` breaks cmdline parsing, PR #1118), and do
-    not pass raw OS paths to `Uri.parse` (LSP PR #265).
-  - Keep CLI-visible paths in `clerk` relative where possible (PR #693), and
-    pass `--directory` rather than changing CWD into `_build` (PR #757).
+    command-line strings (`C:\path\"` breaks cmdline parsing).
+  - Keep CLI-visible paths in `clerk` relative where possible, and pass
+    `--directory` rather than changing CWD into `_build`.
   - When extending default Ninja variables via `--vars` / `clerk.toml`, preserve
-    the base default (`~default:[s]`) instead of dropping it (PR #1118).
+    the base default (`~default:[s]`) instead of dropping it.
   - Prefer `clerk` subcommands or portable `Catala_utils.File` helpers over
     Unix-only shell one-liners in Ninja rules.
 - **Separation of responsibilities.**
   - Keep compiler/language semantics (e.g. parsing and checking attributes) in
     `catala` and build/test orchestration in `clerk` — avoid ad-hoc
-    intermediate serialization between them (PR #1101).
+    intermediate serialization between them.
   - Put backend-specific build/install logic in `Clerk_backend` implementations
     rather than `clerk_driver.ml`, and reuse the module graph already computed
-    in `Clerk_rules` instead of recomputing it (PR #1093).
+    in `Clerk_rules` instead of recomputing it.
   - Name Ninja rules after what they produce (`ocaml-cmxs`, `ocaml-object`),
-    not misleading verbs (PR #1124).
+    not misleading verbs.
   - Preserve `stdout` vs `stderr` separation on TTYs in `clerk_rules.ml` /
-    `clerk_report.ml` so the live status bar is not corrupted (PR #1116).
+    `clerk_report.ml` so the live status bar is not corrupted.
 - **Incremental builds & `restat` discipline.**
   - Any Ninja rule that may leave its output unchanged on a no-op must declare
     `restat = 1` (via `Ninja_utils.Binding.make`) and must avoid touching the
@@ -263,11 +242,9 @@ _build/default/build_system/clerk.exe test tests-extra/proof/
 
 ## 8. Testing Expectations
 
-- **Pinning test first:** Write a minimal test reproducing the bug or missing
-  behavior before applying the fix, and confirm it passes afterward.
-- **Keep tests minimal and focused.** Reviewers push back on overly elaborate
-  multi-layer test harnesses or creating a new test file when appending a case
-  to an existing test file suffices (PR #1170, #1176, #1183).
+- **Keep tests minimal and focused:** Append a case to an existing test file
+  when it fits rather than creating a redundant single-case file or an overly
+  elaborate multi-layer harness.
 - **Where to add tests:**
   - OCaml unit tests (path handling, Ninja rules/escaping, Windows simulation
     via `with_os`): `compiler/tests.ml` (Alcotest, run via `dune runtest`).
@@ -277,4 +254,4 @@ _build/default/build_system/clerk.exe test tests-extra/proof/
     `tests-extra/proof/`.
 - **Review `--reset` diffs carefully:** Always inspect `git diff` after running
   `clerk test --reset` and never commit stray rebase artifacts or unintended
-  output changes (PR #843).
+  output changes.
