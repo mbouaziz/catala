@@ -1,15 +1,23 @@
 # AGENTS.md — Catala Repository Guidelines
 
-Working guidelines for contributing to `catala`.
+Read `CONTRIBUTING.md` first for general contribution policy (formatting,
+comment style, AI-assisted contributions, pull request history/rebase rules,
+language internationalization, and backend plugins) and
+`.github/pull_request_template.md` for the PR checklist (`CHANGELOG.md` and
+cross-repository updates for `catala-book`, `catala-examples`,
+`catala-language-server`, `tree-sitter-catala`, `catala-format`,
+`doc/syntax/`, and `syntax_highlighting/`).
 
-**Sources:** `CONTRIBUTING.md`, `.github/pull_request_template.md`, `Makefile`,
-`.woodpecker/main.yaml`, `compiler/index.mld`, and a full crawl of maintainer
-code reviews on `CatalaLang/catala` (all 2,094 inline review comments across
-PRs #70–#1185, 1,000 recent PR/issue comments, and 35 review summaries from
-`@AltGr`, `@denismerigoux`, `@vincent-botbol`, `@rprimet`, `@adelaett`,
-`@EmileRolley`, and `@rmonat`) plus 115 inline review comments on
-`CatalaLang/catala-language-server`. (`zulip.catala-lang.org` requires
-authentication and is not publicly crawlable.)
+This file documents additional codebase-specific conventions for working on
+`catala`.
+
+**Sources:** `Makefile`, `.woodpecker/main.yaml`, `compiler/index.mld`, and a
+full crawl of maintainer code reviews on `CatalaLang/catala` (all 2,094 inline
+review comments across PRs #70–#1185, 1,000 recent PR/issue comments, and 35
+review summaries from `@AltGr`, `@denismerigoux`, `@vincent-botbol`,
+`@rprimet`, `@adelaett`, `@EmileRolley`, and `@rmonat`) plus 115 inline review
+comments on `CatalaLang/catala-language-server`. (`zulip.catala-lang.org`
+requires authentication and is not publicly crawlable.)
 
 ## 1. Repository & Architecture Map
 
@@ -82,8 +90,7 @@ _build/default/build_system/clerk.exe test tests-extra/proof/
 
 ## 3. OCaml, `Format` & `Catala_utils` Idioms
 
-- **Formatting (`ocamlformat 0.29.0`).** Every commit must pass `dune build @fmt`
-  (80-column margin). Never mix unrelated reformatting into functional diffs, and
+- **Formatting.** Never mix unrelated reformatting into functional diffs, and
   do not change global `.ocamlformat` settings just to avoid wrapping a single
   comment (PR #1021).
 - **Naming conventions.**
@@ -119,15 +126,14 @@ _build/default/build_system/clerk.exe test tests-extra/proof/
     (e.g. Ninja variables or pass state) must be passed explicitly rather than
     stored in module-level `ref`s (PR #1073, `catala_utils.mld`).
 - **Comments, `.mli`s & headers.**
-  - Add the Apache-2.0 header with accurate contributor name(s) and year to
-    every new `.ml`/`.mli` — never copy-paste unrelated author names (PR #610,
-    #848, #1024, #1073).
+  - Put accurate contributor name(s) and year in new `.ml`/`.mli` headers —
+    never copy-paste unrelated author names (PR #610, #848, #1024, #1073).
   - Keep `.mli` docstrings concise (API contract only; implementation details
     stay in `.ml`, PR #610). Avoid duplicating type definitions when a type
     alias suffices (PR #1101).
-  - Never write tautological comments or diff-contextual comments ("removed X
-    because Y" belongs in the commit message, PR #1073, #1123), and delete
-    stale comments when modifying code (PR #1016).
+  - Do not write diff-contextual comments ("removed X because Y" belongs in the
+    commit message, PR #1123), and delete stale comments when modifying code
+    (PR #1016).
   - *Do* document non-obvious invariants, `option` fields with narrow semantics,
     and public functions whose name alone is ambiguous (PR #1069, #1073, #1075,
     #1145).
@@ -272,22 +278,3 @@ _build/default/build_system/clerk.exe test tests-extra/proof/
 - **Review `--reset` diffs carefully:** Always inspect `git diff` after running
   `clerk test --reset` and never commit stray rebase artifacts or unintended
   output changes (PR #843).
-
-## 9. Commit, PR & Cross-Repo Hygiene
-
-- **Linear, atomic history:** Rebase onto `master` (no merge commits). Every
-  commit must build cleanly (`CONTRIBUTING.md`).
-- **Focused scope:** Keep each PR strictly within one stated goal — split
-  independent fixes or refactors into separate PRs (PR #1138, `CONTRIBUTING.md`).
-- **PR quality (`CONTRIBUTING.md`, `.github/pull_request_template.md`):**
-  Contributors must understand every line they propose and write a clear,
-  human-authored PR description covering motivation and verification.
-- **`CHANGELOG.md`:** Only add entries for significant user-visible changes —
-  do not mirror routine git history (PR #1072, #1150).
-- **Synchronized downstream repos** (per `.github/pull_request_template.md` and
-  reviews PR #804, #835, #1129, #1166, #1195):
-  - *User-facing features / CLI / breaking changes:* update `catala-book` (EN &
-    FR), `catala-examples`, and `catala-language-server` as applicable.
-  - *Syntax changes:* update `doc/syntax/syntax_*.catala_*`,
-    `doc/syntax/catala_*.typ`, all grammars in `syntax_highlighting/`,
-    `CatalaLang/tree-sitter-catala`, and `CatalaLang/catala-format`.
