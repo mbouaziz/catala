@@ -47,7 +47,10 @@ syntax_highlighting/  Editor grammar plugins
 
 CI runs via `.woodpecker/main.yaml` (with `DUNE_PROFILE=check`). Keep `Makefile`
 and `.woodpecker/main.yaml` in sync, do not add parallel CI pipelines alongside
-Woodpecker, and keep CI images under `gitlab.inria.fr/catala`.
+Woodpecker, never run `opam update` inside CI jobs (update the CI images under
+`gitlab.inria.fr/catala` instead), and note that compiler CI also builds
+`catala-language-server` (breaking compiler library API changes require a
+matching `catala-language-server` branch/PR).
 
 ```bash
 # Build compiler, clerk, and plugins (make build also runs parser-messages + format)
@@ -74,6 +77,10 @@ _build/default/build_system/clerk.exe test tests/ --test-flags=--whole-program
 _build/default/build_system/clerk.exe runtest tests/<path>.catala_en
 _build/default/build_system/clerk.exe test tests/<path>.catala_en --reset
 
+# Run local dev clerk + catala against another repo (e.g. catala-examples)
+<catala>/_build/default/build_system/clerk.exe run \
+  --exe=<catala>/_build/default/compiler/catala.exe <file.catala_fr> -s <Scope>
+
 # Proof plugin build & Z3 tests (requires z3 / catala-proof deps)
 dune build catala-proof.install
 _build/default/build_system/clerk.exe test tests-extra/proof/
@@ -98,8 +105,8 @@ _build/default/build_system/clerk.exe test tests-extra/proof/
 - **Use `Catala_utils` primitives consistently.**
   - Use `Catala_utils.File` (`File.(dir / f)`, `File.is_dir`,
     `File.with_out_channel`, `File.check_file`, `File.t` rather than internal
-    `Global.file`) and `Catala_utils.Path` instead of ad-hoc `Sys`/`Filename`
-    calls.
+    `Global.file`) and call `Catala_utils.Path` directly (rather than legacy
+    wrappers in `File`) instead of ad-hoc `Sys`/`Filename` calls.
   - Use `Mark.get` / `Mark.remove` on `Mark.ed` values instead of `fst`/`snd`.
   - Remember `Catala_utils.Map` defines a fresh `Not_found` per functor
     instance — catching `Stdlib.Not_found` will miss it.
@@ -159,7 +166,11 @@ _build/default/build_system/clerk.exe test tests-extra/proof/
     follow each other; reuse existing syntax (e.g. record syntax) where
     appropriate.
   - Keep all supported human-language lexers/printers (English, French, Polish)
-    in sync.
+    in sync, and keep localized `stdlib/` modules as separate readable per-language
+    `.catala_*` files wrapping shared implementations.
+  - Assume and mandate UTF-8 everywhere for Catala source files and I/O (note
+    that `compiler/surface/lexer_xx.cppo.ml` itself stays Latin-1 as documented
+    in `CONTRIBUTING.md`).
   - Beware Sedlex edge cases: handle CRLF (`Compl "\r\n"`) and avoid raw
     non-ASCII literals in Sedlex regexps that break older Sedlex versions.
 - **Attributes.**
@@ -167,6 +178,9 @@ _build/default/build_system/clerk.exe test tests-extra/proof/
     `Plugin.register_attribute`), not ad-hoc lexer hacks; attribute payloads can
     be parsed as Surface AST rather than raw strings.
 - **IR boundaries, performance & Bindlib.**
+  - Bindlib variables live on `naked_gexpr` rather than `gexpr`: marks attach
+    to enclosing expressions, so substitution retains the mark at the variable
+    occurrence site rather than the substituted argument's mark.
   - Avoid unnecessary `Expr.rebox` calls; keep unboxed terms when a downstream
     pass already reboxes.
   - Avoid exponential expression duplication during desugaring (e.g. lift shared
@@ -202,7 +216,8 @@ _build/default/build_system/clerk.exe test tests-extra/proof/
     use `Catala_utils.String.quote`.
   - **Java:** Never emit `assert false` for unreachable/exhaustive-match
     fallbacks (throws `AssertionError` only when `-ea` is set; throw a proper
-    runtime exception instead).
+    runtime exception instead). Runtime value types implement `equalsTo` rather
+    than overriding `Object.equals`.
   - **Python:** Runtime `Value` subclasses are immutable and override
     `__new__` rather than mutating attributes in `__init__`.
 
@@ -210,9 +225,11 @@ _build/default/build_system/clerk.exe test tests-extra/proof/
 
 - **Cross-platform paths & Ninja quoting (Linux, macOS, Windows).**
   - Represent Ninja expressions with `Ninja_utils.Expr` (`Word`, `Splice`,
-    `Raw`) and `Clerk_utils.Var` (`Scalar` vs `Vector`). Keep each shell
-    argument as its own `Word` so paths containing spaces (e.g.
-    `C:\Program Files\...`) are quoted cleanly at emission.
+    `Raw`) and `Clerk_utils.Var` (`Scalar` vs `Vector`). Store variable values
+    verbatim with no embedded quotes, keep each shell argument as its own
+    `Word`, and let emission apply context-appropriate quoting (Ninja paths vs
+    shell command words) so paths with spaces (e.g. `C:\Program Files\...`)
+    work cleanly.
   - On Windows, never rely on `\` escaping immediately before a closing `"` in
     command-line strings (`C:\path\"` breaks cmdline parsing).
   - Keep CLI-visible paths in `clerk` relative where possible, and pass
