@@ -76,3 +76,12 @@ val include_dirs : config:Clerk_cli.config -> string list
     the '_target' and '_build' directories. Sub-directories of the [config]'s
     [include_dirs] are also returned: hence, the default ["."] value will return
     all (sub-)directories minus the excluded dirs. *)
+
+val strip_prose : string -> string
+(** Strips Markdown prose and non-Catala fenced blocks from a Catala source
+    string while preserving code blocks, directives, headings, and line numbers.
+    Trailing stripped lines are omitted. *)
+
+val stage_code_file : src:File.t -> dst:File.t -> unit
+(** Writes [strip_prose] of [src] to [dst] only when [dst] does not exist or its
+    content differs, preserving [dst]'s mtime for Ninja [restat = 1]. *)

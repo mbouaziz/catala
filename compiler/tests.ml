@@ -195,6 +195,61 @@ let test_file_list_roundtrip () =
   check_list "dir-tests file list round-trips" files
     (CVar.file_list_of_string (CVar.file_list_to_string files))
 
+let test_strip_prose_invariance () =
+  let base =
+    "> Module Foo\n\n\
+     # Article 1\n\n\
+     Original prose.\n\n\
+     ```ocaml\n\
+     # not a heading\n\
+     > not a directive\n\
+     ```\n\n\
+     ```catala\n\
+     scope A:\n\
+    \  definition x equals 1\n\
+     ```\n\n\
+     Trailing prose.\n"
+  in
+  let edited =
+    "> Module Foo\n\n\
+     # Article 1\n\n\
+     Edited prose!\n\n\
+     ```ocaml\n\
+     # still ignored\n\
+     > still ignored\n\
+     ```\n\n\
+     ```catala\n\
+     scope A:\n\
+    \  definition x equals 1\n\
+     ```\n\n\
+     Different trailing prose.\n\
+     Extra trailing line.\n"
+  in
+  let expected =
+    "> Module Foo\n\n\
+     # Article 1\n\n\n\n\n\n\n\n\n\
+     ```catala\n\
+     scope A:\n\
+    \  definition x equals 1\n\
+     ```\n"
+  in
+  check "prose stripped with preserved line numbers" expected
+    (Clerk_utils.Scan.strip_prose base);
+  check "prose-only edit produces identical staged output"
+    (Clerk_utils.Scan.strip_prose base)
+    (Clerk_utils.Scan.strip_prose edited)
+
+let test_strip_prose_sensitivity () =
+  let s1 = "# Title 1\n\n```catala\nscope A:\n  definition x equals 1\n```\n" in
+  let s2 = "# Title 2\n\n```catala\nscope A:\n  definition x equals 1\n```\n" in
+  let s3 = "# Title 1\n\n```catala\nscope A:\n  definition x equals 2\n```\n" in
+  Alcotest.(check bool)
+    "heading change alters staged output" true
+    (Clerk_utils.Scan.strip_prose s1 <> Clerk_utils.Scan.strip_prose s2);
+  Alcotest.(check bool)
+    "code change alters staged output" true
+    (Clerk_utils.Scan.strip_prose s1 <> Clerk_utils.Scan.strip_prose s3)
+
 let () =
   let open Alcotest in
   run "Unit tests"
@@ -252,4 +307,11 @@ let () =
       ( "Windows test-report file list",
         [test_case "round-trips awkward paths" `Quick test_file_list_roundtrip]
       );
+      ( "Clerk prose stripping",
+        [
+          test_case "prose edits preserve staged output and line numbers" `Quick
+            test_strip_prose_invariance;
+          test_case "heading and code edits alter staged output" `Quick
+            test_strip_prose_sensitivity;
+        ] );
     ]

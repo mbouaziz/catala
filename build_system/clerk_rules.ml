@@ -110,19 +110,32 @@ let gen_build_statements
   in
   let modules = List.rev_map Mark.remove item.used_modules in
   let catala_src = Nj.Expr.Word (!Var.tdir / !Var.src) in
+  let file_deps_target f =
+    let rel =
+      if is_stdlib && not (Filename.is_relative f) then
+        Scan.libcatala / basename f
+      else f
+    in
+    Nj.Expr.Word ("@catala/deps/" ^ Path.clean rel)
+  in
+  let self_deps_target = file_deps_target src in
+  let stage_rule = if item.has_inline_tests then "copy" else "stage-code" in
+  let stage_src =
+    Nj.build stage_rule ~inputs:[Word (dir / !Var.src)] ~outputs:[catala_src]
+  in
   let include_deps =
-    Nj.build "copy"
-      ~inputs:[Word (dir / !Var.src)]
+    Nj.build "phony" ~outputs:[self_deps_target] ~inputs:[catala_src]
       ~implicit_in:
         (List.map
            (fun (f, _) ->
-             if dir / basename f = f then Nj.Expr.Word (!Var.tdir / basename f)
+             if Scan.get_lang f <> None then file_deps_target f
+             else if dir / basename f = f then
+               Nj.Expr.Word (!Var.tdir / basename f)
              else Word (!Var.builddir / f))
            item.included_files
         @ List.map
             (fun m -> Nj.Expr.Word ("@catala/src/" ^ String.to_id m))
             modules)
-      ~outputs:[catala_src]
   in
   let has_scope_tests = Lazy.force item.has_scope_tests > 0 in
   let backend_sources =
@@ -135,7 +148,8 @@ let gen_build_statements
       let implicit_in =
         (* autotest requires interpretation at compile-time, which makes use of
            the dependent OCaml modules (cmxs) *)
-        !!Var.catala_exe
+        self_deps_target
+        :: !!Var.catala_exe
         ::
         (if autotest then List.map Clerk_backend.catala_obj_target modules
          else [])
@@ -167,7 +181,7 @@ let gen_build_statements
         [
           Nj.build "phony"
             ~outputs:[Word ("@catala/src/" ^ !Var.dst)]
-            ~inputs:[catala_src];
+            ~inputs:[self_deps_target];
         ]
       | None -> [])
     @ List.concat_map
@@ -234,7 +248,9 @@ let gen_build_statements
       [
         Nj.build "tests" ~inputs:[catala_src]
           ~implicit_in:
-            (!!Var.clerk_exe :: List.map Clerk_backend.catala_obj_target modules)
+            (self_deps_target
+            :: !!Var.clerk_exe
+            :: List.map Clerk_backend.catala_obj_target modules)
           ~outputs:
             [
               Nj.Expr.Word ((!Var.tdir / !Var.src) ^ "@test");
@@ -249,6 +265,7 @@ let gen_build_statements
     [
       Seq.return (Nj.comment "");
       List.to_seq def_vars;
+      Seq.return stage_src;
       Seq.return include_deps;
       List.to_seq phony_targets;
     ]
