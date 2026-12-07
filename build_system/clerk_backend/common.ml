@@ -46,6 +46,10 @@ let static_base_rules =
            [Raw "cmd"; Raw "/c"; Raw "type"; !!input; Raw ">"; !!output]
          else [Word "cp"; Word "-f"; !!input; !!output])
       ~description:[Word "<copy>"; !!input];
+    Ninja_utils.rule "catala-interface"
+      ~vars:[Ninja_utils.Binding.make Var.restat "1"]
+      ~command:[!!clerk_exe; Word "module-interface"; !!input; !!output]
+      ~description:[Word "<interface>"; !!input];
   ]
 
 let extern_src ~filename ~name:backend ~ext ~missing =

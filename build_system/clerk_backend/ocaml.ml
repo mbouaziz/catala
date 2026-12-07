@@ -163,21 +163,23 @@ module Spec : Sig.Spec = struct
          only available from 5.0.0 on *)
     in
     [
-      Nj.rule "catala-ocaml" ~description:[Nj.Expr.Word "<catala>"; Nj.Expr.Word name; Nj.Expr.Word "⇒"; !!Var.output]
+      Nj.rule "catala-ocaml"
+        ~vars:[Nj.Binding.make Var.restat "1"]
+        ~description:[Nj.Expr.Word "<catala>"; Nj.Expr.Word name; Nj.Expr.Word "⇒"; !!Var.output]
         ~command:[!!Var.catala_exe; Nj.Expr.Word name;
                   !!Var.catala_flags; !!catala_flags_ocaml; !!Var.catala_includes;
                   Nj.Expr.Word "-o"; !!Var.output; Nj.Expr.Word "--"; !!Var.input];
 
       Nj.rule "ocaml-bytobject" ~description
         ~command:[
-          !!ocamlc_exe; Nj.Expr.Word "-c"; !!ocaml_flags; Nj.Expr.Word "-I"; include_first;
+          !!ocamlc_exe; Nj.Expr.Word "-c"; Nj.Expr.Word "-opaque"; !!ocaml_flags; Nj.Expr.Word "-I"; include_first;
           !!ocaml_include;
           !!Var.input
         ];
 
       Nj.rule "ocaml-natobject" ~description
         ~command:[
-          !!ocamlopt_exe; Nj.Expr.Word "-c"; !!ocaml_flags; Nj.Expr.Word "-I"; include_first;
+          !!ocamlopt_exe; Nj.Expr.Word "-c"; Nj.Expr.Word "-opaque"; !!ocaml_flags; Nj.Expr.Word "-I"; include_first;
           !!ocaml_include;
           !!Var.input
         ];
@@ -290,12 +292,6 @@ module Spec : Sig.Spec = struct
     let open Scan in
     let modules = List.rev_map Mark.remove item.used_modules in
     let implicit_modules = List.map (Common.interface_dep ~name) modules in
-    let implicit_modules_nat =
-      (* Note: adding this dependency allows OCaml inlining; it's not required,
-         though, we could require only the cmis using `implicit_modules` here --
-         and use `-opaque -no-alias-deps` for faster compil but slower exec *)
-      List.map (fun m -> Nj.Expr.Word ("@catala/obj/" ^ String.to_id m)) modules
-    in
     let obj =
       [
         Nj.build "ocaml-bytobject"
@@ -305,7 +301,7 @@ module Spec : Sig.Spec = struct
         Nj.build "ocaml-natobject"
           ~inputs:[Common.target ~name "ml"]
           ~implicit_in:
-            ((Common.target ~name "cmi" :: implicit_modules_nat)
+            ((Common.target ~name "cmi" :: implicit_modules)
             @ [Nj.Expr.Word "@ocaml/runtime.cmi"])
           ~outputs:(List.map (Common.target ~name) ["cmx"; "o"])
           ~vars:[Nj.Binding.make Var.tdir !Var.tdir];

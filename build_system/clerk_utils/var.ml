@@ -44,6 +44,7 @@ let src = make_scalar "src"
 let dst = make_scalar "dst"
 let rspfile = make_scalar "rspfile"
 let rspfile_content = make_scalar "rspfile_content"
+let restat = make_scalar "restat"
 let test_files = make_scalar "test_files" (* Useful on Windows only *)
 
 (* let scope = make "scope" *)
