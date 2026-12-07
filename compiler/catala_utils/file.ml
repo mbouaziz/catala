@@ -177,7 +177,24 @@ let with_secondary_out_channel ~output_file ~ext f =
       | _ -> remove_extension file ^ ext
     in
     Message.debug "Secondary output to %a" format file;
-    with_formatter_of_file file (fun ppf -> f (Some file) ppf)
+    let buf = Buffer.create 1024 in
+    let ppf = Format.formatter_of_buffer buf in
+    Format.pp_set_mark_tags ppf false;
+    let res =
+      finally
+        (fun () -> Format.pp_print_flush ppf ())
+        (fun () -> f (Some file) ppf)
+    in
+    let content = Buffer.contents buf in
+    let unchanged =
+      exists file
+      && String.equal
+           (with_in_channel ~bin:false file In_channel.input_all)
+           content
+    in
+    if not unchanged then
+      with_out_channel ~bin:false file (fun oc -> output_string oc content);
+    res
 
 let with_temp_file pfx sfx ?contents f =
   let filename = temp_file pfx sfx in

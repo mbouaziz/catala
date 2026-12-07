@@ -93,6 +93,7 @@ let static_base_rules ~tests enabled_backends =
 
 let gen_build_statements
     ~(tests : bool)
+    ~(whole_program : bool)
     (enabled_backends : (module Clerk_backend.S) list)
     (autotest : bool)
     ~is_stdlib
@@ -110,19 +111,39 @@ let gen_build_statements
   in
   let modules = List.rev_map Mark.remove item.used_modules in
   let catala_src = Nj.Expr.Word (!Var.tdir / !Var.src) in
+  let file_target f =
+    let rel =
+      if is_stdlib && not (Filename.is_relative f) then
+        Scan.libcatala / basename f
+      else f
+    in
+    Nj.Expr.Word ("@catala/file/" ^ Path.clean rel)
+  in
+  let self_file_target = file_target src in
+  let copy_src =
+    Nj.build "copy" ~inputs:[Word (dir / !Var.src)] ~outputs:[catala_src]
+  in
   let include_deps =
-    Nj.build "copy"
-      ~inputs:[Word (dir / !Var.src)]
+    Nj.build "phony" ~outputs:[self_file_target] ~inputs:[catala_src]
       ~implicit_in:
         (List.map
            (fun (f, _) ->
-             if dir / basename f = f then Nj.Expr.Word (!Var.tdir / basename f)
+             if Scan.get_lang f <> None then file_target f
+             else if dir / basename f = f then
+               Nj.Expr.Word (!Var.tdir / basename f)
              else Word (!Var.builddir / f))
-           item.included_files
-        @ List.map
-            (fun m -> Nj.Expr.Word ("@catala/src/" ^ String.to_id m))
-            modules)
-      ~outputs:[catala_src]
+           item.included_files)
+  in
+  let module_src_deps =
+    List.map (fun m -> Nj.Expr.Word ("@catala/src/" ^ String.to_id m)) modules
+  in
+  let module_intf_deps =
+    List.map
+      (fun m -> Nj.Expr.Word ("@catala/interface/" ^ String.to_id m))
+      modules
+  in
+  let catala_module_deps =
+    if whole_program then module_src_deps else module_intf_deps
   in
   let has_scope_tests = Lazy.force item.has_scope_tests > 0 in
   let backend_sources =
@@ -135,10 +156,10 @@ let gen_build_statements
       let implicit_in =
         (* autotest requires interpretation at compile-time, which makes use of
            the dependent OCaml modules (cmxs) *)
-        !!Var.catala_exe
-        ::
-        (if autotest then List.map Clerk_backend.catala_obj_target modules
-         else [])
+        (self_file_target :: !!Var.catala_exe :: catala_module_deps)
+        @
+        if autotest then List.map Clerk_backend.catala_obj_target modules
+        else []
       in
       let vars =
         if is_stdlib then
@@ -164,10 +185,19 @@ let gen_build_statements
   let phony_targets =
     (match item.module_def with
       | Some _ ->
+        let catala_intf =
+          Nj.Expr.Word ((!Var.tdir / !Var.dst) ^ ".catala_intf")
+        in
         [
+          Nj.build "catala-interface" ~inputs:[catala_src]
+            ~implicit_in:[self_file_target; !!Var.clerk_exe]
+            ~outputs:[catala_intf];
+          Nj.build "phony"
+            ~outputs:[Word ("@catala/interface/" ^ !Var.dst)]
+            ~inputs:[catala_intf] ~implicit_in:module_intf_deps;
           Nj.build "phony"
             ~outputs:[Word ("@catala/src/" ^ !Var.dst)]
-            ~inputs:[catala_src];
+            ~inputs:[self_file_target] ~implicit_in:module_src_deps;
         ]
       | None -> [])
     @ List.concat_map
@@ -234,7 +264,8 @@ let gen_build_statements
       [
         Nj.build "tests" ~inputs:[catala_src]
           ~implicit_in:
-            (!!Var.clerk_exe :: List.map Clerk_backend.catala_obj_target modules)
+            ((self_file_target :: !!Var.clerk_exe :: catala_module_deps)
+            @ List.map Clerk_backend.catala_obj_target modules)
           ~outputs:
             [
               Nj.Expr.Word ((!Var.tdir / !Var.src) ^ "@test");
@@ -249,6 +280,7 @@ let gen_build_statements
     [
       Seq.return (Nj.comment "");
       List.to_seq def_vars;
+      Seq.return copy_src;
       Seq.return include_deps;
       List.to_seq phony_targets;
     ]
@@ -260,6 +292,7 @@ let gen_build_statements_dir
     ~is_stdlib
     (dir : string)
     ~(tests : bool)
+    ~(whole_program : bool)
     (enabled_backends : (module Clerk_backend.S) list)
     (autotest : bool)
     (items : Scan.item list) : Nj.ninja =
@@ -287,7 +320,8 @@ let gen_build_statements_dir
   @@ Seq.cons (Nj.comment "")
   @@ Seq.cons (Nj.binding (Nj.Binding.make Var.tdir (!Var.builddir / dir)))
   @@ Seq.flat_map
-       (gen_build_statements ~tests ~is_stdlib enabled_backends autotest)
+       (gen_build_statements ~tests ~whole_program ~is_stdlib enabled_backends
+          autotest)
        (List.to_seq items)
 
 let dir_test_rules dir subdirs items =
@@ -349,6 +383,7 @@ let output_ninja_file_item_statements
     nin_ppf
     ~config:_
     ~tests
+    ~whole_program
     ~enabled_backends
     ~autotest
     ~is_stdlib
@@ -358,8 +393,8 @@ let output_ninja_file_item_statements
     match seq () with
     | Seq.Cons ((dir, subdirs, items), seq) ->
       Nj.format nin_ppf
-      @@ gen_build_statements_dir dir ~is_stdlib ~tests enabled_backends
-           autotest items;
+      @@ gen_build_statements_dir dir ~is_stdlib ~tests ~whole_program
+           enabled_backends autotest items;
       if (not is_stdlib) && tests then
         Nj.format nin_ppf @@ dir_test_rules dir subdirs items;
       Seq.append (List.to_seq items) (print_and_get_items seq) ()
@@ -371,6 +406,7 @@ let output_ninja_file
     nin_ppf
     ~config
     ~tests
+    ~whole_program
     ~enabled_backends
     ~autotest
     ~var_bindings
@@ -383,13 +419,13 @@ let output_ninja_file
   output_ninja_file_header pp ~config ~tests ~enabled_backends ~var_bindings;
   pp (Nj.comment "\n- Standard library build statements - #");
   Seq.memoize
-  @@ output_ninja_file_item_statements nin_ppf ~config ~tests ~enabled_backends
-       ~autotest ~is_stdlib:true stdlib_tree
+  @@ output_ninja_file_item_statements nin_ppf ~config ~tests ~whole_program
+       ~enabled_backends ~autotest ~is_stdlib:true stdlib_tree
   @@ Seq.append (fun () ->
       pp (Nj.comment "\n- Project-specific build statements - #");
       Seq.Nil)
-  @@ output_ninja_file_item_statements nin_ppf ~config ~tests ~enabled_backends
-       ~autotest ~is_stdlib:false project_tree
+  @@ output_ninja_file_item_statements nin_ppf ~config ~tests ~whole_program
+       ~enabled_backends ~autotest ~is_stdlib:false project_tree
   @@ Seq.empty
 
 (** {1 Driver} *)
@@ -661,9 +697,16 @@ let run_ninja
         if skip_project_scan then Seq.empty
         else scan_project_items ~cleanup:true ~config ~includes
       in
+      let whole_program =
+        code_coverage
+        || List.exists
+             (function "-W" | "--whole-program" -> true | _ -> false)
+             (config.Clerk_cli.test_flags
+             @ config.Clerk_cli.file.global.catala_opts)
+      in
       let items =
-        output_ninja_file nin_ppf ~config ~tests ~enabled_backends ~autotest
-          ~var_bindings stdlib_tree item_tree
+        output_ninja_file nin_ppf ~config ~tests ~whole_program
+          ~enabled_backends ~autotest ~var_bindings stdlib_tree item_tree
       in
       let callback_info =
         if skip_project_scan then { Module_graph.empty_info with var_bindings }

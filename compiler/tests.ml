@@ -195,6 +195,54 @@ let test_file_list_roundtrip () =
   check_list "dir-tests file list round-trips" files
     (CVar.file_list_of_string (CVar.file_list_to_string files))
 
+let test_interface_digest () =
+  let digest_of src =
+    let mc =
+      Surface.Parser_driver.load_interface ~is_stdlib:false
+        (Catala_utils.Global.Contents (src, "mod_a.catala_en"))
+    in
+    Surface.Parser_driver.interface_digest mc
+  in
+  let v1 =
+    "> Module Mod_a\n\n\
+     ```catala-metadata\n\
+     declaration scope Calc:\n\
+    \  output x content money\n\
+     ```\n\n\
+     ```catala\n\
+     scope Calc:\n\
+    \  definition x equals $100\n\
+     ```\n"
+  in
+  let v2_body_and_lines =
+    "> Module Mod_a\n\n\n\n\
+     ```catala-metadata\n\
+     declaration scope Calc:\n\
+    \  output x content money\n\
+     ```\n\n\
+     ```catala\n\
+     scope Calc:\n\
+    \  definition x equals $250\n\
+     ```\n"
+  in
+  let v3_sig_change =
+    "> Module Mod_a\n\n\
+     ```catala-metadata\n\
+     declaration scope Calc:\n\
+    \  output x content decimal\n\
+     ```\n\n\
+     ```catala\n\
+     scope Calc:\n\
+    \  definition x equals 1.0\n\
+     ```\n"
+  in
+  check "body edit and line shift keep interface digest identical"
+    (digest_of v1)
+    (digest_of v2_body_and_lines);
+  Alcotest.(check bool)
+    "exported type change alters interface digest" true
+    (digest_of v1 <> digest_of v3_sig_change)
+
 let () =
   let open Alcotest in
   run "Unit tests"
@@ -252,4 +300,9 @@ let () =
       ( "Windows test-report file list",
         [test_case "round-trips awkward paths" `Quick test_file_list_roundtrip]
       );
+      ( "Module interface digest",
+        [
+          test_case "invariant to body edits, sensitive to signatures" `Quick
+            test_interface_digest;
+        ] );
     ]

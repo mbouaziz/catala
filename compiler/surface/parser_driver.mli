@@ -36,6 +36,11 @@ val load_interface :
     keeps type information. The list of submodules is initialised with names
     only and empty contents. *)
 
+val interface_digest : Ast.module_content -> string
+(** Returns a position-independent hex digest of a module's public/private
+    interface declarations and used-module imports (as returned by
+    {!load_interface}). *)
+
 val load_interface_and_code :
   ?default_module_name:string ->
   is_stdlib:bool ->

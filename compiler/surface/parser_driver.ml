@@ -603,6 +603,226 @@ let load_interface ?default_module_name ~is_stdlib source_file =
   in
   load_source_file ?default_module_name ~is_stdlib source_file get_interface
 
+let interface_digest (mc : Ast.module_content) : string =
+  let buf = Buffer.create 512 in
+  let tag s =
+    Buffer.add_string buf s;
+    Buffer.add_char buf '\x00'
+  in
+  let str s =
+    Buffer.add_string buf (string_of_int (String.length s));
+    Buffer.add_char buf ':';
+    Buffer.add_string buf s;
+    Buffer.add_char buf '\x00'
+  in
+  let bool b = tag (if b then "1" else "0") in
+  let opt f = function
+    | None -> tag "N"
+    | Some x ->
+      tag "S";
+      f x
+  in
+  let list f xs =
+    tag (string_of_int (List.length xs));
+    List.iter f xs
+  in
+  let attrs pos =
+    (* Ignore file/line/column info and law headings; keep attributes (e.g.
+       #[test], docstrings, plugin attrs) that can affect compilation. *)
+    let kept =
+      List.filter_map
+        (function
+          | Pos.Law_pos _ -> None
+          | Shared_ast.Test -> Some "Test"
+          | Shared_ast.Doc (s, _) -> Some ("Doc:" ^ s)
+          | Shared_ast.DebugPrint { label } ->
+            Some ("DebugPrint:" ^ Option.value label ~default:"")
+          | Shared_ast.Src (path, v, _) ->
+            let p = String.concat "." (Mark.remove path) in
+            let vs =
+              match v with
+              | Shared_ast.Unit -> "Unit"
+              | Shared_ast.String (s, _) -> "Str:" ^ s
+              | _ -> Printf.sprintf "Other:%d" (Hashtbl.hash v)
+            in
+            Some ("Src:" ^ p ^ "=" ^ vs)
+          | Shared_ast.Src_doc (_, v, _) ->
+            let vs =
+              match v with
+              | Shared_ast.String (s, _) -> s
+              | _ -> string_of_int (Hashtbl.hash v)
+            in
+            Some ("Src_doc:" ^ vs)
+          | other -> Some (Printf.sprintf "Attr:%d" (Hashtbl.hash other)))
+        (Pos.attrs pos)
+      |> List.sort String.compare
+    in
+    list str kept
+  in
+  let ident x =
+    str (Mark.remove x);
+    attrs (Mark.get x)
+  in
+  let path p = list ident p in
+  let primitive_typ = function
+    | Ast.Integer -> tag "Int"
+    | Decimal -> tag "Dec"
+    | Boolean -> tag "Bool"
+    | Money -> tag "Money"
+    | Duration -> tag "Dur"
+    | Date -> tag "Date"
+    | Position -> tag "Pos"
+    | Named (p, id) ->
+      tag "Named";
+      path p;
+      ident id
+    | Var v ->
+      tag "Var";
+      opt ident v
+  in
+  let rec base_typ_data = function
+    | Ast.Primitive pt ->
+      tag "Prim";
+      primitive_typ pt
+    | Collection t ->
+      tag "Coll";
+      base_typ_data (Mark.remove t)
+    | Option t ->
+      tag "Opt";
+      base_typ_data (Mark.remove t)
+    | TTuple ts ->
+      tag "Tup";
+      list (fun t -> base_typ_data (Mark.remove t)) ts
+  in
+  let base_typ = function
+    | Ast.Condition -> tag "Cond"
+    | Data d ->
+      tag "Data";
+      base_typ_data d
+  in
+  let typ (t, pos) =
+    attrs pos;
+    match t with
+    | Ast.Base b ->
+      tag "Base";
+      base_typ b
+    | Func { arg_typ; return_typ } ->
+      tag "Func";
+      list
+        (fun (arg, bt) ->
+          ident arg;
+          base_typ (Mark.remove bt))
+        arg_typ;
+      base_typ (Mark.remove return_typ)
+  in
+  let io { Ast.scope_decl_context_io_input; scope_decl_context_io_output } =
+    tag
+      (match Mark.remove scope_decl_context_io_input with
+      | Ast.Input -> "In"
+      | Context -> "Ctx"
+      | Internal -> "Int");
+    bool (Mark.remove scope_decl_context_io_output)
+  in
+  let scope_item (it, pos) =
+    attrs pos;
+    match it with
+    | Ast.ContextData
+        {
+          scope_decl_context_item_name;
+          scope_decl_context_item_typ;
+          scope_decl_context_item_parameters;
+          scope_decl_context_item_attribute;
+          scope_decl_context_item_states;
+        } ->
+      tag "DataItem";
+      ident scope_decl_context_item_name;
+      typ scope_decl_context_item_typ;
+      opt
+        (fun (ps, _) ->
+          list
+            (fun (n, t) ->
+              ident n;
+              typ t)
+            ps)
+        scope_decl_context_item_parameters;
+      io scope_decl_context_item_attribute;
+      list ident scope_decl_context_item_states
+    | ContextScope
+        {
+          scope_decl_context_scope_name;
+          scope_decl_context_scope_sub_scope;
+          scope_decl_context_scope_attribute;
+        } ->
+      tag "ScopeItem";
+      ident scope_decl_context_scope_name;
+      let p, n = Mark.remove scope_decl_context_scope_sub_scope in
+      path p;
+      ident n;
+      io scope_decl_context_scope_attribute
+  in
+  let code_item ((ci, pos), vis) =
+    attrs pos;
+    tag
+      (match vis with
+      | Shared_ast.Public -> "Pub"
+      | Shared_ast.Private -> "Priv");
+    match ci with
+    | Ast.ScopeUse _ -> tag "ScopeUse"
+    | ScopeDecl { scope_decl_name; scope_decl_context } ->
+      tag "ScopeDecl";
+      ident scope_decl_name;
+      list scope_item scope_decl_context
+    | StructDecl { struct_decl_name; struct_decl_fields } ->
+      tag "StructDecl";
+      ident struct_decl_name;
+      list
+        (fun (f, fpos) ->
+          attrs fpos;
+          ident f.Ast.struct_decl_field_name;
+          typ f.struct_decl_field_typ)
+        struct_decl_fields
+    | EnumDecl { enum_decl_name; enum_decl_cases } ->
+      tag "EnumDecl";
+      ident enum_decl_name;
+      list
+        (fun (c, cpos) ->
+          attrs cpos;
+          ident c.Ast.enum_decl_case_name;
+          opt typ c.enum_decl_case_typ)
+        enum_decl_cases
+    | AbstractTypeDecl id ->
+      tag "AbsType";
+      ident id
+    | Topdef { topdef_name; topdef_args; topdef_type; topdef_expr = _ } ->
+      tag "Topdef";
+      ident topdef_name;
+      opt
+        (fun (args, _) ->
+          list
+            (fun (n, bt) ->
+              ident n;
+              base_typ (Mark.remove bt))
+            args)
+        topdef_args;
+      typ topdef_type
+  in
+  ident mc.Ast.module_modname.module_name;
+  bool mc.module_modname.module_is_external;
+  bool mc.module_is_stdlib;
+  list
+    (fun { Ast.mod_use_name; mod_use_alias } ->
+      ident mod_use_name;
+      ident mod_use_alias)
+    mc.module_submodules;
+  (match mc.module_items with
+  | Ast.Interface items ->
+    tag "Intf";
+    list code_item items
+  | Ast.Code _ ->
+    Message.error ~internal:true
+      "interface_digest called on full Code instead of Interface");
+  Digest.to_hex (Digest.string (Buffer.contents buf))
+
 let load_interface_and_code ?default_module_name ~is_stdlib source_file =
   let get_code_block program =
     let rec filter req = function

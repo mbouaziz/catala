@@ -99,6 +99,7 @@ module Spec : Sig.Spec = struct
   let[@ocamlformat "disable"] rules =
   [
     Nj.rule "catala-c"
+      ~vars:[Nj.Binding.make Var.restat "1"]
       ~command:[!!catala_exe; Word name; !!catala_flags; !!catala_flags_c;
                 !!catala_includes;
                 Word "-o"; !!output; Word "--"; !!input]

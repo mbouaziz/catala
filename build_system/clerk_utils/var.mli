@@ -53,6 +53,7 @@ val src : string t
 val dst : string t
 val rspfile : string t
 val rspfile_content : string t
+val restat : string t
 val test_files : string t
 val test_id : string t
 

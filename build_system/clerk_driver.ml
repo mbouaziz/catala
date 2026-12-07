@@ -1800,6 +1800,32 @@ let cat_list_cmd =
       $ Arg.(required & pos 0 (some string) None & info [] ~docv:"LIST")
       $ Arg.(required & pos 1 (some string) None & info [] ~docv:"OUT"))
 
+let module_interface_cmd =
+  let run src dst =
+    let mc =
+      Surface.Parser_driver.load_interface ~is_stdlib:false
+        (Global.FileName src)
+    in
+    let digest = Surface.Parser_driver.interface_digest mc ^ "\n" in
+    let unchanged =
+      File.exists dst && String.equal (File.contents dst) digest
+    in
+    if not unchanged then (
+      File.ensure_dir (File.dirname dst);
+      File.with_out_channel ~bin:true dst (fun oc -> output_string oc digest));
+    0
+  in
+  let doc =
+    "Internal: extracts a position-independent interface digest for a Catala \
+     module and updates $(i,DST) only if the digest changed."
+  in
+  Cmd.v
+    (Cmd.info ~docs:Manpage.s_none ~doc "module-interface")
+    Term.(
+      const run
+      $ Arg.(required & pos 0 (some string) None & info [] ~docv:"SRC")
+      $ Arg.(required & pos 1 (some string) None & info [] ~docv:"DST"))
+
 let main_cmd =
   Cmd.group Cli.info
     [
@@ -1812,6 +1838,7 @@ let main_cmd =
       ci_cmd;
       runtest_cmd;
       cat_list_cmd;
+      module_interface_cmd;
       report_cmd;
       raw_cmd;
       list_vars_cmd;

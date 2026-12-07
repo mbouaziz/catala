@@ -1,0 +1,5 @@
+(cram
+ (deps
+  %{bin:clerk}
+  %{bin:catala}
+  (alias ../../runtimes/runtimes)))
