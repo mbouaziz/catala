@@ -226,3 +226,73 @@ let include_dirs ~config =
       config.file.global.include_dirs
   in
   String.Set.elements inc
+
+let re_code_open =
+  Re.(
+    compile
+    @@ whole_string
+    @@ seq [rep blank; str "```catala"; opt (str "-metadata"); rep blank])
+
+let re_fence_close =
+  Re.(compile @@ whole_string @@ seq [rep blank; str "```"; rep blank])
+
+let re_raw_open = Re.(compile @@ seq [bos; rep blank; str "```"])
+let re_heading = Re.(compile @@ seq [bos; rep1 (char '#'); any])
+
+let strip_prose (contents : string) : string =
+  let len = String.length contents in
+  let buf = Buffer.create len in
+  let pending_blanks = ref 0 in
+  let state = ref `Law in
+  let keep raw_line =
+    for _ = 1 to !pending_blanks do
+      Buffer.add_char buf '\n'
+    done;
+    pending_blanks := 0;
+    Buffer.add_string buf raw_line
+  in
+  let rec loop i =
+    if i >= len then ()
+    else
+      let next_nl =
+        match String.index_from_opt contents i '\n' with
+        | Some j -> j + 1
+        | None -> len
+      in
+      let raw_line = String.sub contents i (next_nl - i) in
+      let body_end =
+        let j =
+          if next_nl > i && contents.[next_nl - 1] = '\n' then next_nl - 1
+          else next_nl
+        in
+        if j > i && contents.[j - 1] = '\r' then j - 1 else j
+      in
+      let body = String.sub contents i (body_end - i) in
+      (match !state with
+      | `Law ->
+        if Re.execp re_code_open body then (
+          keep raw_line;
+          state := `Code)
+        else if Re.execp re_raw_open body then (
+          incr pending_blanks;
+          state := `Raw)
+        else if (body <> "" && body.[0] = '>') || Re.execp re_heading body then
+          keep raw_line
+        else incr pending_blanks
+      | `Code ->
+        keep raw_line;
+        if Re.execp re_fence_close body then state := `Law
+      | `Raw ->
+        incr pending_blanks;
+        if Re.execp re_fence_close body then state := `Law);
+      loop next_nl
+  in
+  loop 0;
+  if !state = `Raw then contents else Buffer.contents buf
+
+let stage_code_file ~src ~dst =
+  let staged = strip_prose (File.contents src) in
+  let unchanged = File.exists dst && String.equal (File.contents dst) staged in
+  if not unchanged then (
+    File.ensure_dir (File.dirname dst);
+    File.with_out_channel ~bin:true dst (fun oc -> output_string oc staged))

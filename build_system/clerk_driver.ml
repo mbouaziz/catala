@@ -1800,6 +1800,23 @@ let cat_list_cmd =
       $ Arg.(required & pos 0 (some string) None & info [] ~docv:"LIST")
       $ Arg.(required & pos 1 (some string) None & info [] ~docv:"OUT"))
 
+let stage_code_cmd =
+  let run src dst =
+    Scan.stage_code_file ~src ~dst;
+    0
+  in
+  let doc =
+    "Internal: stages a Catala source file into the build directory with \
+     Markdown prose stripped, updating $(i,DST) only if the staged output \
+     changed."
+  in
+  Cmd.v
+    (Cmd.info ~docs:Manpage.s_none ~doc "stage-code")
+    Term.(
+      const run
+      $ Arg.(required & pos 0 (some string) None & info [] ~docv:"SRC")
+      $ Arg.(required & pos 1 (some string) None & info [] ~docv:"DST"))
+
 let main_cmd =
   Cmd.group Cli.info
     [
@@ -1812,6 +1829,7 @@ let main_cmd =
       ci_cmd;
       runtest_cmd;
       cat_list_cmd;
+      stage_code_cmd;
       report_cmd;
       raw_cmd;
       list_vars_cmd;
